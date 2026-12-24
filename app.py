@@ -1,9 +1,37 @@
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from fastapi.templating import Jinja2Templates
+import os
 import time
 
 app = FastAPI()
+
+# ============================================================
+# T-Box move to the new platform (temporary)
+# While tbox_installer.py is in this repo, T-Boxes on the OLD script get
+# that installer as the answer to their data posts, and it is also served
+# at /tbox/installer.py (the "ec_url" in version.json). The old script can
+# save the wrong answer as main.py when it downloads while posting, so both
+# answers are the same file. Delete tbox_installer.py to switch this off.
+# ============================================================
+
+INSTALLER = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tbox_installer.py")
+
+
+def installer_text():
+    try:
+        with open(INSTALLER, "rb") as f:
+            return f.read()
+    except OSError:
+        return None
+
+
+@app.get("/tbox/installer.py")
+async def tbox_installer():
+    data = installer_text()
+    if data is None:
+        return JSONResponse(status_code=404, content={"status": "error", "message": "no installer"})
+    return PlainTextResponse(data)
 
 templates = Jinja2Templates(directory="templates")
 
@@ -78,6 +106,13 @@ async def receive_data(request: Request):
             "gps": body.get("gps", {}),
             "received_time": time.time()
         }
+
+        # old script (server_time = seconds since start): answer with the installer
+        st = body.get("server_time")
+        old_script = not (isinstance(st, (int, float)) and st > 1000000000)
+        data = installer_text() if old_script else None
+        if data is not None:
+            return PlainTextResponse(data)
 
         return {
             "status": "ok",
